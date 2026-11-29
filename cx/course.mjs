@@ -1,5 +1,5 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.1
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
  * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
@@ -74,6 +74,25 @@ async function pageLooksLikeLogin(page) {
 }
 
 /**
+ * 浏览器 Cookie 有效、但本地 session 解不开/为空时，把浏览器 Cookie 反向同步回 session，
+ * 让 listWorks/downloadAttachments/submitAnswers 等纯 HTTP 路径也能继续使用。
+ */
+async function resyncSessionFromBrowser(session, cookies, { log = () => {} } = {}) {
+  try {
+    let saved = null;
+    try { saved = await session.load(); } catch { saved = null; }
+    if (hasLogin(saved)) return false;
+    if (!hasLogin(cookies)) return false;
+    await session.save(cookies);
+    log('已把受控浏览器中的登录 Cookie 同步回本地登录态（session）');
+    return true;
+  } catch (e) {
+    log('同步登录态失败（可忽略，将只用浏览器路径）：' + e.message);
+    return false;
+  }
+}
+
+/**
  * 确保受控浏览器里有登录态并停在个人中心；必要时把 session.json 的 Cookie 注入浏览器。
  * 登录态失效时抛中文错误。
  */
@@ -107,16 +126,19 @@ export async function ensureLoggedIn(browser, session, { log = () => {}, force =
         throw new Error(`打开学习通首页失败（${e.message}）。受控浏览器可能已退出，请重试`);
       }
     }
-  } else if (force && !keepPage) {
-    await page.navigate(BASE_URL, { settleMs: 1500 });
-  } else if (!keepPage) {
-    let url = '';
-    try {
-      url = String(await page.url());
-    } catch {
-      url = '';
+  } else {
+    await resyncSessionFromBrowser(session, cookies, { log });
+    if (force && !keepPage) {
+      await page.navigate(BASE_URL, { settleMs: 1500 });
+    } else if (!keepPage) {
+      let url = '';
+      try {
+        url = String(await page.url());
+      } catch {
+        url = '';
+      }
+      if (!/i\.chaoxing\.com/i.test(url)) await page.navigate(BASE_URL, { settleMs: 1500 });
     }
-    if (!/i\.chaoxing\.com/i.test(url)) await page.navigate(BASE_URL, { settleMs: 1500 });
   }
   if (await pageLooksLikeLogin(page)) {
     throw new Error('学习通登录态已失效（页面被重定向到登录页），请重新登录');

@@ -1,5 +1,5 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.1
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
  * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
@@ -549,10 +549,14 @@ export class Orchestrator {
         ...(attachments || []).map((a) => String(a.name || '')),
       ].join(' ');
       const programExt = /\.(c|cc|cpp|h|hpp|py|java|js|ts|cs|go|rs|php|rb|sql|ipynb)\b/i.test(programText);
-      const programWords = /编程|程序设计|程序题|代码|算法|实现|补全|输入输出|编写.{0,12}函数|函数原型|代码框架|源代码/.test(programText);
-      const codeLike = /程序|代码|函数|输入输出|实现|补全|编译|运行/.test(programText);
-      const isProgramming = Boolean(programExt || (programWords && codeLike));
-      if (isProgramming) {
+      const strongCode = /\`\`\`|#include\s*<|public\s+static\s+void|System\.out\.print|console\.log\(|printf\s*\(|scanf\s*\(|def\s+\w+\s*\(|import\s+(java|os|sys|numpy)|int\s+main\s*\(|for\s*\(\s*int\s+\w+\s*=|while\s*\(\s*\w+\s*[<>=]/i.test(programText);
+      const codeTask = /编写.{0,12}(程序|代码|函数|脚本)|补全.{0,8}(代码|函数|程序)|程序填空|代码填空|写出.{0,6}运行结果|阅读.{0,10}程序|以下程序|源代码|代码框架|函数原型/i.test(programText);
+      const isProgramming = Boolean(programExt || strongCode || codeTask);
+      const onlyObjective = (job.questions || []).length > 0 && (job.questions || []).every((q) => OBJECTIVE_TYPES.has(String(q.type || '').toLowerCase()));
+      if (isProgramming && onlyObjective) {
+        job.codeCommentDetected = false;
+        this.events.info('检测到编程相关词，但整份作业只有客观题，跳过“是否添加注释”询问。');
+      } else if (isProgramming) {
         job.codeCommentDetected = true;
         const mode = ['ask', 'always', 'never'].includes(this.config.codeCommentMode) ? this.config.codeCommentMode : 'ask';
         const wanted = mode === 'always' ? true : (mode === 'never' ? false : null);
@@ -626,7 +630,7 @@ export class Orchestrator {
       const template = pickTemplate(materialFiles);
       let materialsText = await this._materialsText(materialFiles);
       const manualOcrBefore = job.formulaOcr;
-      // v1.8.0：只对“题目里确实有图片”的题号做主动截图识别，避免整页 OCR
+      // v1.8.1：只对“题目里确实有图片”的题号做主动截图识别，避免整页 OCR
       const imageQids = job.questions.filter((q) => Number(q.imageCount) > 0 || q.latex).map((q) => String(q.qid));
       if (imageQids.length && !job.formulaRescueAttempted) {
         const rescue = await this._tryFormulaRescue({ work, job, cx, engine, materialsText, emit, qids: imageQids });
@@ -753,7 +757,7 @@ export class Orchestrator {
         }
         let unanswered = objective.filter((q) => !answers.answers[q.qid]);
         if (unanswered.length) {
-          // v1.8.0：只截取缺答案题号，避免整页 OCR 超时
+          // v1.8.1：只截取缺答案题号，避免整页 OCR 超时
           const rescue = await this._tryFormulaRescue({ work, job, cx, engine, materialsText, emit, qids: unanswered.map((q) => String(q.qid)) });
           if (rescue.ok) {
             materialsText = rescue.materialsText;
@@ -861,7 +865,7 @@ export class Orchestrator {
         }
         this._assertNotStopped();
         if (!docResult || docResult.ok === false || (docResult.needMaterials && docResult.needMaterials.length)) {
-          // v1.8.0：只重试有图片的题目；没有图片信息时退回全部题目
+          // v1.8.1：只重试有图片的题目；没有图片信息时退回全部题目
           const docImageQids = job.questions.filter((q) => Number(q.imageCount) > 0 || q.latex).map((q) => String(q.qid));
           const rescue = await this._tryFormulaRescue({ work, job, cx, engine, materialsText, emit, qids: docImageQids });
           if (rescue.ok) {
@@ -1095,7 +1099,7 @@ export class Orchestrator {
    * v1.6：AI 因公式图片判“缺资料”时，截取受控作答页题目区域 → 视觉识别 → 追加资料并允许重试。
    * 只截答题页，不截整个桌面；复杂公式不确定时通过 formula-warning 事件让 UI 弹窗提醒核对。
    */
-  /** v1.8.0 高正确率：客观题 3 次求解，多数票；三次全不同则随机选并记录题号。 */
+  /** v1.8.1 高正确率：客观题 3 次求解，多数票；三次全不同则随机选并记录题号。 */
   async _solveHighAccuracy({ solveOnce, questions }) {
     const rounds = [];
     for (let i = 1; i <= 3; i += 1) {

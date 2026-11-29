@@ -1,5 +1,5 @@
 @echo off
-rem Chaoxing Homework Assistant v1.8.0
+rem Chaoxing Homework Assistant v1.8.1
 rem Copyright (c) 2026 sevenplayer (Lsy). All rights reserved.
 rem SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
 rem Powered by DeepSeek (AI-assisted development)

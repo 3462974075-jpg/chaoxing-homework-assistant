@@ -1,5 +1,5 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.1
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
  * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
@@ -198,7 +198,7 @@ export async function getWorkListUrl(browser, session, course, { log = () => {} 
   }
   if (!urls.length) {
     // 兜底：也许点击后整页跳转到了列表页
-    const cur = String(await page.url()).catch(() => '');
+    const cur = String(await page.url().catch(() => '') || '');
     if (/\/work\/list/i.test(cur)) return cur;
     throw new Error('作业列表 iframe 未加载出来（页面可能改版或网络较慢）');
   }
@@ -287,7 +287,7 @@ export async function listWorks(browser, session, course, { log = () => {}, fetc
     // 兜底：让浏览器直接打开列表页，读 DOM HTML（有些 iframe URL 带一次性参数，HTTP 拿不到）
     const page = await ensureLoggedIn(browser, session, { log });
     await page.navigate(listUrl, { settleMs: 1200 });
-    const cur = String(await page.url()).catch(() => '');
+    const cur = String(await page.url().catch(() => '') || '');
     if (/passport2\.chaoxing\.com\/login/i.test(cur)) throw new Error('登录态失效（作业列表被重定向到登录页），请重新登录');
     html = await page.html();
     works = parseWorkList(html, { baseUrl: cur || listUrl });

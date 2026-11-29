@@ -1,5 +1,5 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.1
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
  * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
@@ -203,7 +203,7 @@ export async function createCx({ dataDir, edgeProfileDir, log, port, headless = 
       return redoWork(browser, session, resolveWork(work), { log: logger });
     },
 
-    /** v1.8.0：按题号截取作答页题目区域（公式图片识别兜底；只截受控页面） */
+    /** v1.8.1：按题号截取作答页题目区域（公式图片识别兜底；只截受控页面） */
     async captureQuestionScreenshots(work, outDir, opts = {}) {
       return captureQuestionScreenshots(browser, session, resolveWork(work), outDir, { log: logger, ...opts });
     },
