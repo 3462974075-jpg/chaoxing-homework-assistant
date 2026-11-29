@@ -1,7 +1,7 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
 // 回归：隐私补丁与 DSH 默认空 patch 的合并（v1.4 修复“AI 引擎自检失败”）

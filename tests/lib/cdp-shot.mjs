@@ -1,7 +1,7 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
 // 极简 CDP 截图工具：启动 headless Edge（独立临时 profile）→ 打开页面 → 截图 → 关闭。

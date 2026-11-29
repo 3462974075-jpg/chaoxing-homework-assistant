@@ -1,7 +1,7 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
 /* ==========================================================================
@@ -42,7 +42,7 @@
     submit: '提交', paused: '暂停', done: '完成'
   };
 
-  var DEFAULTS = { autoSubmit: true, targetAccuracy: 0.99, highAccuracy: false, reviewBeforeSubmit: true, model: 'deepseek-chat', port: 8765, concurrency: 1, timeoutMin: 10 };
+  var DEFAULTS = { autoSubmit: true, targetAccuracy: 0.99, highAccuracy: false, codeCommentMode: 'ask', reviewBeforeSubmit: true, model: 'deepseek-chat', port: 8765, concurrency: 1, timeoutMin: 10 };
 
   var CLEAR_FALLBACK = [
     { scope: 'session', label: '登录 Cookie', desc: '清除后需要重新登录学习通。' },
@@ -589,6 +589,15 @@
       skippedQuestions: ev.skippedQuestions,
       skippableQuestions: ev.skippableQuestions,
       highAccuracyTies: ev.highAccuracyTies,
+      detectedProgramming: Boolean(ev.detectedProgramming),
+      codeCommentChoice: ev.codeCommentChoice === true ? true : (ev.codeCommentChoice === false ? false : null),
+      codeCommentConflict: Boolean(ev.codeCommentConflict),
+      codeCommentMode: ev.codeCommentMode || '',
+      downloadFailures: Number(ev.downloadFailures || 0),
+      downloadExpected: Number(ev.downloadExpected || 0),
+      downloadSuccess: Number(ev.downloadSuccess || 0),
+      canSkipAttachments: Boolean(ev.canSkipAttachments),
+      failedAttachments: Array.isArray(ev.failedAttachments) ? ev.failedAttachments : [],
       createdAt: ev.ts || Date.now()
     });
     S.run.paused.set(ev.workId, p);
@@ -1894,6 +1903,110 @@
       return card;
     }
 
+    if (p.kind === 'stopped') {
+      card.appendChild(el('div', { class: 'pause-hint' }, '当前任务已被停止，未继续填写或提交。'));
+      var resumeBtn = el('button', { class: 'btn btn-primary btn-sm', type: 'button' }, '继续此作业');
+      resumeBtn.addEventListener('click', async function (e) {
+        var btn = e.currentTarget; setBtnBusy(btn, true);
+        try {
+          await api('/api/jobs/' + encodeURIComponent(p.workId) + '/materials', { method: 'POST', body: { note: '用户停止后继续' }, timeout: 60000 });
+          S.run.paused.delete(p.workId);
+          var job = S.run.jobs.get(p.workId);
+          if (job) job.status = 'running';
+          toast('已继续该作业', 'ok');
+        } catch (err) { toast('继续失败：' + errMsg(err), 'error'); }
+        finally { setBtnBusy(btn, false); renderRun(); }
+      });
+      var ignoreBtn = el('button', { class: 'btn btn-ghost btn-sm', type: 'button', onclick: function () { S.run.paused.delete(p.workId); renderRun(); } }, '忽略此项');
+      card.appendChild(el('div', { class: 'pause-actions', style: 'margin-top:8px' }, resumeBtn, ignoreBtn));
+      return card;
+    }
+
+    if (p.kind === 'code-comments') {
+      card.appendChild(el('div', { class: 'pause-hint' },
+        p.codeCommentConflict
+          ? '本作业的编程题注释选择与当前设置冲突，已暂停。请检查设置后重试。'
+          : '检测到编程类作业：整份作业只询问一次，是否给代码添加注释？注释只作用于代码，不影响普通主观题。'));
+      var addBtn = el('button', { class: 'btn btn-primary btn-sm', type: 'button' }, '添加注释');
+      var noBtn = el('button', { class: 'btn btn-sm', type: 'button' }, '不添加注释');
+      async function chooseCodeComments(val) {
+        try {
+          var payload = val === null ? { addComments: null, reset: true } : { addComments: val };
+          await api('/api/jobs/' + encodeURIComponent(p.workId) + '/code-comments', { method: 'POST', body: payload, timeout: 60000 });
+          S.run.paused.delete(p.workId);
+          var job = S.run.jobs.get(p.workId);
+          if (job) job.status = 'running';
+          toast(val === null ? '已清除选择，将重新询问' : (val ? '已选择添加注释' : '已选择不添加注释'), 'ok');
+        } catch (err) { toast('设置失败：' + errMsg(err), 'error'); }
+        finally { renderRun(); }
+      }
+      addBtn.addEventListener('click', function () { chooseCodeComments(true); });
+      noBtn.addEventListener('click', function () { chooseCodeComments(false); });
+      var resetBtn = el('button', { class: 'btn btn-ghost btn-sm', type: 'button' }, '清除本次选择并重新询问');
+      resetBtn.addEventListener('click', function () { chooseCodeComments(null); });
+      card.appendChild(el('div', { class: 'pause-actions', style: 'margin-top:8px' }, addBtn, noBtn, p.codeCommentConflict ? resetBtn : null));
+      if (p.codeCommentConflict) card.appendChild(el('div', { class: 'small muted', style: 'margin-top:6px' }, '若按钮提示冲突，请到「设置与隐私」检查“编程题注释”选项。'));
+      return card;
+    }
+
+    if (p.kind === 'download') {
+      card.appendChild(el('div', { class: 'pause-hint' },
+        '附件没有下载成功，程序已停止，不会继续解题或填写答案。请检查网络/代理后重试。'));
+      card.appendChild(el('div', { class: 'callout callout-warn', style: 'margin-top:8px' },
+        el('div', { class: 'callout-body' },
+          el('div', { style: 'font-weight:700' }, '累计失败 ' + (p.downloadFailures || 0) + ' 次；成功 ' + (p.downloadSuccess || 0) + ' / 应有 ' + (p.downloadExpected || 0) + ' 个附件'),
+          p.downloadFailures >= 3
+            ? el('div', { class: 'small', style: 'margin-top:6px;color:var(--orange)' }, '已多次失败：建议检查网络/代理、重启服务或电脑；仍不行请手动完成该作业。')
+            : el('div', { class: 'small', style: 'margin-top:6px' }, '多次失败后可重启服务或手动完成。')
+        )
+      ));
+      if (Array.isArray(p.failedAttachments) && p.failedAttachments.length) {
+        card.appendChild(el('div', { class: 'detail-section', style: 'margin-top:8px' },
+          el('h4', {}, '下载失败的附件'),
+          ...p.failedAttachments.slice(0, 10).map(function (x) {
+            return el('div', { class: 'small' }, '· ' + (x.name || '附件') + '：' + (x.error || '下载失败'));
+          })
+        ));
+      }
+      var retryBtn = el('button', { class: 'btn btn-primary btn-sm', type: 'button' }, '重试下载');
+      retryBtn.addEventListener('click', async function (e) {
+        var btn = e.currentTarget; setBtnBusy(btn, true);
+        try {
+          await api('/api/jobs/' + encodeURIComponent(p.workId) + '/retry-download', { method: 'POST', body: {}, timeout: 60000 });
+          S.run.paused.delete(p.workId);
+          var job = S.run.jobs.get(p.workId);
+          if (job) job.status = 'running';
+          toast('已重新开始下载附件', 'ok');
+        } catch (err) { toast('重试失败：' + errMsg(err), 'error'); }
+        finally { setBtnBusy(btn, false); renderRun(); }
+      });
+      var skipAttachBtn = el('button', { class: 'btn btn-sm', type: 'button', disabled: !(p.canSkipAttachments && p.downloadSuccess > 0) }, '跳过缺失附件并继续（不推荐）');
+      skipAttachBtn.addEventListener('click', async function (e) {
+        if (!p.canSkipAttachments || p.downloadSuccess <= 0) { toast('没有任何附件下载成功，不能跳过；请重试或手动完成', 'warn'); return; }
+        var ok = await confirmDialog({
+          title: '跳过缺失附件？',
+          body: el('div', {},
+            el('p', {}, '程序只会使用已成功下载的附件继续，缺失附件可能让最终答案不准确、文档不完整，且不保证能继续执行。'),
+            el('p', { class: 'callout callout-danger' }, '该操作不会强制人工复核；如自动提交，可能提交不完整/不准确的结果。请自行确认。')
+          ),
+          okText: '仍然跳过并继续', danger: true
+        });
+        if (!ok) return;
+        var btn = e.currentTarget; setBtnBusy(btn, true);
+        try {
+          await api('/api/jobs/' + encodeURIComponent(p.workId) + '/skip-attachments', { method: 'POST', body: {}, timeout: 60000 });
+          S.run.paused.delete(p.workId);
+          var job = S.run.jobs.get(p.workId);
+          if (job) job.status = 'running';
+          toast('已跳过缺失附件，正在继续（结果可能不准确）', 'warn');
+        } catch (err) { toast('继续失败：' + errMsg(err), 'error'); }
+        finally { setBtnBusy(btn, false); renderRun(); }
+      });
+      card.appendChild(el('div', { class: 'pause-actions', style: 'margin-top:8px' }, retryBtn, skipAttachBtn));
+      card.appendChild(el('div', { class: 'small muted', style: 'margin-top:6px' }, '没有任何附件成功时，“跳过”按钮不可用；只能重试或手动完成。'));
+      return card;
+    }
+
     if (isReview) {
       card.appendChild(el('div', { class: 'pause-hint' },
         '检测到主观题/附件题，程序已把答案和附件暂存到学习通。AI 内容可能有误，建议先打开作业页检查，再决定是否提交。'
@@ -2218,6 +2331,7 @@
       autoSubmit: s.autoSubmit !== undefined ? !!s.autoSubmit : DEFAULTS.autoSubmit,
       targetAccuracy: acc,
       highAccuracy: s.highAccuracy === true && Math.abs(acc - 0.99) < 0.0001,
+      codeCommentMode: ['ask','always','never'].includes(s.codeCommentMode) ? s.codeCommentMode : 'ask',
       reviewBeforeSubmit: s.reviewBeforeSubmit !== undefined ? s.reviewBeforeSubmit !== false : DEFAULTS.reviewBeforeSubmit,
       modelRaw: s.model !== undefined ? s.model : DEFAULTS.model,
       modelText: modelText(s.model),
@@ -2339,6 +2453,10 @@
     var accVal = el('span', { class: 'accuracy-value' }, ACC_LABELS[accIndex]);
     var accWarn = el('div', { class: 'accuracy-warning' });
     var highAccuracyOn = settings.highAccuracy === true && accIndex === 0;
+    var codeCommentSelect = el('select', { class: 'input', id: 'set-code-comments' });
+    [['ask','检测到编程题时询问'],['always','总是添加注释'],['never','总是不添加注释']].forEach(function (it) {
+      codeCommentSelect.appendChild(el('option', { value: it[0], selected: settings.codeCommentMode === it[0] }, it[1]));
+    });
     var highAccBtn = el('button', { class: 'btn btn-sm', type: 'button' }, highAccuracyOn ? '高正确率：已开启' : '开启高正确率');
     var highAccHint = el('div', { class: 'hint' });
     function renderHighAcc() {
@@ -2410,6 +2528,11 @@
             accWarn
           ),
           el('div', { class: 'field span-2' },
+            el('label', { for: 'set-code-comments' }, '编程题注释'),
+            codeCommentSelect,
+            el('div', { class: 'hint' }, '检测到编程类作业时：询问会暂停一次；总是/总是不再询问。注释只作用于代码。')
+          ),
+          el('div', { class: 'field span-2' },
             el('label', {}, '高正确率（客观题 3 次投票）'),
             highAccBtn,
             highAccHint
@@ -2443,6 +2566,7 @@
               autoSubmit: autoCb.checked,
               reviewBeforeSubmit: reviewCb.checked,
               highAccuracy: highAccuracyOn,
+              codeCommentMode: codeCommentSelect.value || 'ask',
               targetAccuracy: ACC_LEVELS[clamp(num(accRange.value), 0, ACC_LEVELS.length - 1)],
               timeoutMin: timeoutMin,
               // 真实服务端使用 engineTimeoutSec（秒），两个字段都发以兼容 mock / 真实服务

@@ -1,7 +1,7 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
 // 编排器：把「学习通核心(cx)」与「AI 引擎(engine)」串成作业流水线。
@@ -277,7 +277,21 @@ export class Orchestrator {
 
   pauseQueue() { this.pauseFlag = true; this.events.info('已请求暂停（当前作业完成后暂停）'); }
   resumeQueue() { this.pauseFlag = false; this.events.info('继续队列'); }
-  stopQueue() { this.stopFlag = true; this.events.info('已请求停止（当前作业完成后停止）'); }
+  stopQueue() {
+    this.stopFlag = true;
+    this.pauseFlag = false;
+    this.events.warn('正在停止当前任务：取消当前 AI 调用…');
+    if (this.engine && typeof this.engine.cancel === 'function') {
+      this.engine.cancel().catch((e) => this.events.warn('取消 AI 调用失败：' + e.message));
+    }
+  }
+
+  _assertNotStopped() {
+    if (!this.stopFlag) return;
+    const err = new Error('用户已停止当前任务');
+    err.code = 'CANCELLED';
+    throw err;
+  }
 
   /** 运行前 AI 引擎自检（headless 回一句话），失败则本次运行直接取消。 */
   async _preflightEngine() {
@@ -418,7 +432,8 @@ export class Orchestrator {
       } catch (e) {
         this.events.warn(`读取资料「${name}」失败：${e.message}`);
       }
-      parts.push(`【资料文件】${name}\n${(text || '（无法解析为文本，仅提供文件名供判断）').slice(0, 12000)}`);
+      if (!String(text || '').trim()) { this.events.warn(`资料文件「${name}」为空或无法解析，已跳过`); continue; }
+      parts.push(`【资料文件】${name}\n${String(text).slice(0, 12000)}`);
     }
     const joined = parts.join('\n\n');
     return joined.length > 30000 ? joined.slice(0, 30000) : joined;
@@ -460,23 +475,108 @@ export class Orchestrator {
       job.questions = questions || [];
       finishStep('open', `题目 ${job.questions.length} 道`);
 
-      // 2. 附件（模板/资料）下载
+      this._assertNotStopped();
+      // 2. 附件（模板/资料）下载：任何应有附件失败都必须暂停，禁止继续凭空答题
       let attachments = (opened && opened.attachments) || [];
       let localAttachments = [];
       if (attachments.length) {
         setPhase('attachments', `下载附件 ${attachments.length} 个`);
-        if (typeof cx.downloadAttachments === 'function') {
-          const dir = path.join(jobDir, 'attachments');
-          fs.mkdirSync(dir, { recursive: true });
-          try {
-            localAttachments = (await cx.downloadAttachments(work, dir)) || [];
-          } catch (e) {
-            this.events.warn(`附件下载失败：${e.message}`);
-          }
+        const dir = path.join(jobDir, 'attachments');
+        fs.mkdirSync(dir, { recursive: true });
+        let raw = [];
+        let downloadError = '';
+        try {
+          if (typeof cx.downloadAttachments !== 'function') throw new Error('当前学习通模块不支持附件下载');
+          raw = (await cx.downloadAttachments(work, dir)) || [];
+          if (!Array.isArray(raw)) raw = [];
+        } catch (e) {
+          downloadError = e.message;
+          raw = [];
         }
-        finishStep('attachments', `已下载 ${localAttachments.length} 个`);
+        const normalized = raw.map((x) => (typeof x === 'string'
+          ? { name: path.basename(x), path: x, ok: true }
+          : { ...x, path: x && x.path ? x.path : '', ok: Boolean(x && x.ok && x.path) }));
+        const success = normalized.filter((x) => x.ok && x.path && fs.existsSync(x.path));
+        const failed = normalized.filter((x) => !x.ok || !x.path || !fs.existsSync(x.path));
+        const expectedCount = attachments.length;
+        if (downloadError && !failed.length) failed.push({ name: '全部附件', path: '', ok: false, error: downloadError });
+        if (success.length + failed.length < expectedCount) failed.push({ name: '未返回结果的附件', path: '', ok: false, error: '下载结果缺失（可能未登录或网络中断）' });
+        job.attachmentDownload = {
+          expectedCount,
+          successCount: success.length,
+          failed: failed.map((x) => ({ name: x.name || '', error: x.error || downloadError || '下载失败' })),
+          attempts: Number(job.attachmentDownloadAttempts || 0),
+        };
+        if (failed.length) {
+          job.attachmentDownloadFailures = Number(job.attachmentDownloadFailures || 0) + 1;
+          job.attachmentDownloadAttempts = Number(job.attachmentDownloadAttempts || 0) + 1;
+          job.attachmentDownload = { ...job.attachmentDownload, attempts: job.attachmentDownloadAttempts };
+          this.jobs.save(job);
+          const canSkip = success.length > 0;
+          if (!job.skipMissingAttachments || !canSkip) {
+            const reason = job.attachmentDownloadFailures >= 3
+              ? `附件下载失败（累计 ${job.attachmentDownloadFailures} 次）：建议检查网络/代理，重启服务或电脑；仍失败请手动完成`
+              : `附件下载失败（累计 ${job.attachmentDownloadFailures} 次）：请检查网络后重试`;
+            return this._pauseJob(job, 'download', reason, failed.map((x) => `${x.name || '附件'}：${x.error || '下载失败'}`), emit, {
+              downloadFailures: job.attachmentDownloadFailures,
+              downloadExpected: expectedCount,
+              downloadSuccess: success.length,
+              canSkipAttachments: canSkip,
+              failedAttachments: job.attachmentDownload.failed,
+            });
+          }
+          job.partialAttachments = true;
+          job.attachmentSkipped = failed.map((x) => x.name || '附件');
+          job.notes = (job.notes || []).concat([`用户选择跳过 ${failed.length} 个下载失败的附件；最终答案可能不准确`]).slice(-20);
+          this.events.warn(`已跳过 ${failed.length} 个缺失附件（仅使用 ${success.length} 个成功附件）；最终答案可能不准确，请自行复核。`);
+        } else {
+          job.attachmentDownloadFailures = 0;
+          job.attachmentDownloadAttempts = 0;
+          job.skipMissingAttachments = false;
+          job.partialAttachments = false;
+          job.attachmentSkipped = [];
+        }
+        localAttachments = success.map((x) => x.path);
+        this.jobs.save(job);
+        finishStep('attachments', job.partialAttachments ? `已用部分附件 ${success.length}/${expectedCount} 个（有警告）` : `已下载 ${success.length} 个`);
       }
 
+      // 2.5 编程类作业检测：整份作业只询问一次是否加注释
+      const programText = [
+        job.name,
+        ...(job.questions || []).map((q) => String(q.stem || '')),
+        ...(job.questions || []).flatMap((q) => (q.opts || []).map((o) => String(o.text || ''))),
+        ...(attachments || []).map((a) => String(a.name || '')),
+      ].join(' ');
+      const programExt = /\.(c|cc|cpp|h|hpp|py|java|js|ts|cs|go|rs|php|rb|sql|ipynb)\b/i.test(programText);
+      const programWords = /编程|程序设计|程序题|代码|算法|实现|补全|输入输出|编写.{0,12}函数|函数原型|代码框架|源代码/.test(programText);
+      const codeLike = /程序|代码|函数|输入输出|实现|补全|编译|运行/.test(programText);
+      const isProgramming = Boolean(programExt || (programWords && codeLike));
+      if (isProgramming) {
+        job.codeCommentDetected = true;
+        const mode = ['ask', 'always', 'never'].includes(this.config.codeCommentMode) ? this.config.codeCommentMode : 'ask';
+        const wanted = mode === 'always' ? true : (mode === 'never' ? false : null);
+        if (job.codeCommentChoice != null && wanted != null && job.codeCommentChoice !== wanted) {
+          return this._pauseJob(job, 'code-comments', '编程题注释设置冲突：请检查设置后重试', [
+            `本作业已有选择：${job.codeCommentChoice ? '添加注释' : '不添加注释'}`,
+            `当前设置：${wanted ? '总是添加注释' : '总是不添加注释'}`,
+            '请到「设置与隐私」检查“编程题注释”选项；或清除本作业选择后按当前设置继续。',
+          ], emit, { codeCommentConflict: true, codeCommentMode: mode, detectedProgramming: true });
+        }
+        if (job.codeCommentChoice == null && wanted == null) {
+          return this._pauseJob(job, 'code-comments', '检测到编程类作业：请选择是否添加注释', [
+            '整份作业只需选择一次；注释只作用于代码，不影响普通主观题。',
+            '选择后将按此执行；可在设置里改为“总是/从不”以不再询问。',
+          ], emit, { detectedProgramming: true, codeCommentMode: mode, codeCommentChoice: job.codeCommentChoice });
+        }
+        if (job.codeCommentChoice == null && wanted != null) {
+          job.codeCommentChoice = wanted;
+          this.jobs.save(job);
+          this.events.info(`检测到编程类作业，按设置${wanted ? '添加注释' : '不添加注释'}。`);
+        }
+      }
+
+      this._assertNotStopped();
       // 3. 分类题目
       const objectiveAll = job.questions.filter((q) => OBJECTIVE_TYPES.has(String(q.type || '').toLowerCase()));
       const skippedSet = new Set((job.skippedQuestions || []).map(String));
@@ -526,7 +626,7 @@ export class Orchestrator {
       const template = pickTemplate(materialFiles);
       let materialsText = await this._materialsText(materialFiles);
       const manualOcrBefore = job.formulaOcr;
-      // v1.7.2：只对“题目里确实有图片”的题号做主动截图识别，避免整页 OCR
+      // v1.8.0：只对“题目里确实有图片”的题号做主动截图识别，避免整页 OCR
       const imageQids = job.questions.filter((q) => Number(q.imageCount) > 0 || q.latex).map((q) => String(q.qid));
       if (imageQids.length && !job.formulaRescueAttempted) {
         const rescue = await this._tryFormulaRescue({ work, job, cx, engine, materialsText, emit, qids: imageQids });
@@ -536,6 +636,7 @@ export class Orchestrator {
         // 用户在暂停/失败后用「再次识别」手动补充的 OCR 结果，也加入下一次运行
         materialsText = `${materialsText}${materialsText ? '\n\n' : ''}【手动重新识别的作答页公式】\n${String(manualOcrBefore).slice(0, 30000)}`;
       }
+      this._assertNotStopped();
       // 4. 客观题：联网求解（引擎内部会按批分片；已答过的题直接复用，只补缺失）
       if (objective.length) {
         const toSolve = objective.filter((q) => !answers.answers[q.qid]);
@@ -580,6 +681,7 @@ export class Orchestrator {
           } else {
             solved = await solveOnce(toSolve, `联网求解 ${toSolve.length} 道客观题`);
           }
+          this._assertNotStopped();
           let errDetail = {};
           // 部分成功：保留已得答案，再把缺失的题补一次（252 题这类大作业不会整份失败）
           if (solved && solved.ok === false) {
@@ -651,7 +753,7 @@ export class Orchestrator {
         }
         let unanswered = objective.filter((q) => !answers.answers[q.qid]);
         if (unanswered.length) {
-          // v1.7.2：只截取缺答案题号，避免整页 OCR 超时
+          // v1.8.0：只截取缺答案题号，避免整页 OCR 超时
           const rescue = await this._tryFormulaRescue({ work, job, cx, engine, materialsText, emit, qids: unanswered.map((q) => String(q.qid)) });
           if (rescue.ok) {
             materialsText = rescue.materialsText;
@@ -710,6 +812,7 @@ export class Orchestrator {
           const r = await engine.answerShort({
             work, question: q, materials: materialsText,
             cwd: path.join(jobDir, `engine-short-${i + 1}`),
+            addComments: job.codeCommentChoice === true,
             onEvent: (ev) => emit('engine', ev),
           });
           if (!r || r.ok === false) {
@@ -732,6 +835,7 @@ export class Orchestrator {
         if (reuseShort) this.events.info(`简答题复用已有答案 ${reuseShort} 题`);
       }
 
+      this._assertNotStopped();
       // 6. 主观/附件题：生成文件（失败/超时/循环时自动重试 1 次）
       let submissionFile = null;
       if (needsFile) {
@@ -747,6 +851,7 @@ export class Orchestrator {
             questions: job.questions,
             materials: materialsText,
             templatePath: template,
+            addComments: job.codeCommentChoice === true,
             outDir: path.join(jobDir, 'output'),
             onEvent: (ev) => emit('engine', ev),
           });
@@ -754,8 +859,9 @@ export class Orchestrator {
           const code = String((docResult && docResult.error && docResult.error.code) || '');
           if (!['LOOP_DETECTED', 'TIMEOUT', 'ENGINE_FAILED', 'EMPTY_CONTENT'].includes(code)) break;
         }
+        this._assertNotStopped();
         if (!docResult || docResult.ok === false || (docResult.needMaterials && docResult.needMaterials.length)) {
-          // v1.7.2：只重试有图片的题目；没有图片信息时退回全部题目
+          // v1.8.0：只重试有图片的题目；没有图片信息时退回全部题目
           const docImageQids = job.questions.filter((q) => Number(q.imageCount) > 0 || q.latex).map((q) => String(q.qid));
           const rescue = await this._tryFormulaRescue({ work, job, cx, engine, materialsText, emit, qids: docImageQids });
           if (rescue.ok) {
@@ -765,6 +871,7 @@ export class Orchestrator {
               questions: job.questions,
               materials: materialsText,
               templatePath: template,
+              addComments: job.codeCommentChoice === true,
               outDir: path.join(jobDir, 'output'),
               onEvent: (ev) => emit('engine', ev),
             });
@@ -793,6 +900,7 @@ export class Orchestrator {
         finishStep('doc', path.basename(submissionFile));
       }
 
+      this._assertNotStopped();
       // 7. 填写客观/简答答案
       const hasAnswers = Object.keys(answers.answers).length > 0;
       if (hasAnswers) {
@@ -800,8 +908,10 @@ export class Orchestrator {
         const filled = await cx.fillAnswers(work, answers);
         if (filled && filled.ok === false) throw new Error('填写失败：' + JSON.stringify(filled).slice(0, 300));
         finishStep('fill', '答案已保存');
+        this._assertNotStopped();
       }
 
+      this._assertNotStopped();
       // 8. 附件上传
       if (submissionFile) {
         setPhase('upload', '上传作业文件');
@@ -809,8 +919,10 @@ export class Orchestrator {
         const up = await cx.uploadAttachment(work, submissionFile);
         if (up && up.ok === false) throw new Error('附件上传失败：' + JSON.stringify(up).slice(0, 300));
         finishStep('upload', '附件已上传');
+        this._assertNotStopped();
       }
 
+      this._assertNotStopped();
       // 9. 提交 / 暂存 / 主观题或正确率检查暂停
       const reviewBeforeSubmit = this.config.reviewBeforeSubmit !== false;
       const accuracyChanges = job.accuracy && Array.isArray(job.accuracy.changed) ? job.accuracy.changed : [];
@@ -925,6 +1037,20 @@ export class Orchestrator {
       return { workId: job.workId, name: job.name, outcome: 'done', result: job.result };
     } catch (e) {
       const h = humanizeError(e);
+      if (this.stopFlag && h.code === 'CANCELLED') {
+        job.status = 'paused';
+        job.phase = 'paused';
+        job.paused = {
+          kind: 'stopped',
+          reason: '用户已停止当前任务',
+          detail: ['已取消当前 AI 调用，未继续填写/提交。'],
+          at: new Date().toISOString(),
+        };
+        this.jobs.save(job);
+        this.events.warn(`「${job.name}」已停止，未继续填写/提交`);
+        emit('job-paused', { workId: job.workId, name: job.name, kind: 'stopped', reason: '用户已停止当前任务' });
+        return { workId: job.workId, name: job.name, outcome: 'paused', result: { stopped: true } };
+      }
       job.status = 'failed';
       job.phase = 'failed';
       job.error = h.message;
@@ -969,7 +1095,7 @@ export class Orchestrator {
    * v1.6：AI 因公式图片判“缺资料”时，截取受控作答页题目区域 → 视觉识别 → 追加资料并允许重试。
    * 只截答题页，不截整个桌面；复杂公式不确定时通过 formula-warning 事件让 UI 弹窗提醒核对。
    */
-  /** v1.7.2 高正确率：客观题 3 次求解，多数票；三次全不同则随机选并记录题号。 */
+  /** v1.8.0 高正确率：客观题 3 次求解，多数票；三次全不同则随机选并记录题号。 */
   async _solveHighAccuracy({ solveOnce, questions }) {
     const rounds = [];
     for (let i = 1; i <= 3; i += 1) {
@@ -1307,6 +1433,15 @@ export class Orchestrator {
       accuracyChanges: Array.isArray(extra.accuracyChanges) ? extra.accuracyChanges : [],
       skippedQuestions: Array.isArray(job.skippedQuestions) ? job.skippedQuestions : [],
       highAccuracyTies: Array.isArray(extra.highAccuracyTies) ? extra.highAccuracyTies : [],
+      downloadFailures: Number(extra.downloadFailures || 0),
+      downloadExpected: Number(extra.downloadExpected || 0),
+      downloadSuccess: Number(extra.downloadSuccess || 0),
+      canSkipAttachments: Boolean(extra.canSkipAttachments),
+      failedAttachments: Array.isArray(extra.failedAttachments) ? extra.failedAttachments : [],
+      detectedProgramming: Boolean(extra.detectedProgramming),
+      codeCommentChoice: extra.codeCommentChoice === true ? true : (extra.codeCommentChoice === false ? false : null),
+      codeCommentConflict: Boolean(extra.codeCommentConflict),
+      codeCommentMode: String(extra.codeCommentMode || ''),
       skippableQuestions: this._questionRefs(
         (job.questions || []).filter((q) => SHORT_TYPES.has(String(q.type || '').toLowerCase())).map((q) => q.qid),
         job.questions
@@ -1325,6 +1460,19 @@ export class Orchestrator {
       skippedQuestions: job.paused.skippedQuestions,
       skippableQuestions: job.paused.skippableQuestions,
       highAccuracyTies: job.paused.highAccuracyTies,
+      detectedProgramming: job.paused.detectedProgramming,
+      codeCommentChoice: job.paused.codeCommentChoice,
+      codeCommentConflict: job.paused.codeCommentConflict,
+      codeCommentMode: job.paused.codeCommentMode,
+      downloadFailures: job.paused.downloadFailures,
+      downloadExpected: job.paused.downloadExpected,
+      downloadSuccess: job.paused.downloadSuccess,
+      canSkipAttachments: job.paused.canSkipAttachments,
+      failedAttachments: job.paused.failedAttachments,
+      detectedProgramming: job.paused.detectedProgramming,
+      codeCommentChoice: job.paused.codeCommentChoice,
+      codeCommentConflict: job.paused.codeCommentConflict,
+      codeCommentMode: job.paused.codeCommentMode,
     });
     this.events.warn(`「${job.name}」已暂停：${reason}${detail ? '（' + JSON.stringify(detail).slice(0, 200) + '）' : ''}`);
     return { workId: job.workId, name: job.name, outcome: 'paused', reason, detail };
@@ -1359,6 +1507,42 @@ export class Orchestrator {
     this.jobs.save(job);
     this.events.info(`「${job.name}」重新识别完成：${r.ocrText.length} 字`);
     return { ok: true, text: r.ocrText, uncertain: Boolean(r.uncertain), screenshots: r.screenshots || [] };
+  }
+
+  /** v1.8：编程题注释选择（整份作业一次）。 */
+  async setCodeComments(workId, addComments) {
+    if (this.running) throw new Error('队列仍在运行，请等当前任务结束');
+    const job = this.jobs.get(String(workId));
+    if (!job) throw new Error('找不到该作业记录');
+    if (!job.paused || job.paused.kind !== 'code-comments') throw new Error('该作业当前不在“编程题注释询问”状态');
+    const mode = ['ask', 'always', 'never'].includes(this.config.codeCommentMode) ? this.config.codeCommentMode : 'ask';
+    if (addComments == null) {
+      job.codeCommentChoice = null;
+      this.jobs.save(job);
+      return { ok: true, reset: true };
+    }
+    const want = Boolean(addComments);
+    if (mode !== 'ask' && want !== (mode === 'always')) {
+      throw new Error('与设置冲突：当前设置为“' + (mode === 'always' ? '总是添加' : '总是不添加') + '”，请先到设置中检查');
+    }
+    job.codeCommentChoice = want;
+    this.jobs.save(job);
+    this.events.info(`用户选择编程题${want ? '添加注释' : '不添加注释'}`);
+    return { ok: true, addComments: want };
+  }
+
+  /** v1.8：附件下载失败暂停后，用户确认跳过缺失附件并继续。 */
+  async allowPartialAttachments(workId) {
+    if (this.running) throw new Error('队列仍在运行，请等当前任务结束');
+    const job = this.jobs.get(String(workId));
+    if (!job) throw new Error('找不到该作业记录');
+    if (!job.paused || job.paused.kind !== 'download') throw new Error('该作业当前不在“附件下载失败”状态');
+    if (!job.paused.canSkipAttachments) throw new Error('没有任何附件下载成功，不能跳过；请重试或手动完成');
+    job.skipMissingAttachments = true;
+    job.partialAttachments = true;
+    this.jobs.save(job);
+    this.events.warn('用户选择跳过缺失附件；将使用部分成功附件继续，最终答案可能不准确。');
+    return { ok: true };
   }
 
   /** 审核暂停后：打开作业页（受控 Edge），供用户检查。 */

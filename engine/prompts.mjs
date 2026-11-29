@@ -1,7 +1,7 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
 /**
@@ -136,6 +136,7 @@ export function buildSubmissionPrompt({
   formatHint = 'Word（.docx）',
   templateOutline = null,
   templateText = '',
+  addComments = null,
 } = {}) {
   const outlineLines = Array.isArray(templateOutline) ? templateOutline.filter(Boolean) : [];
   const templateExcerpt = truncate(String(templateText ?? '').replace(/\n{2,}/g, '\n').trim(), 3000);
@@ -156,6 +157,8 @@ export function buildSubmissionPrompt({
     '- 结构建议：一级标题写题号/题目名，正文给出解答步骤与结论；多题按题号顺序排列。',
     '- 如果作业题目列表存在，必须逐题覆盖，不能漏题。',
     '- 篇幅按题目要求；未说明时每题 200–600 字（编程题给完整代码与说明）。',
+    addComments === true ? '- 如果涉及编程代码，请给代码添加清晰注释（关键步骤/函数说明，使用题目要求的语言语法）。' : '',
+    addComments === false ? '- 如果涉及编程代码，不要添加注释，只保留必要空行。' : '',
     outlineLines.length
       ? `- 本次交付会套用 Word 模板，模板已包含以下章节行。**请直接使用这些章节行作为一/二级标题**（原样照抄，不要改写、不要重复文档大标题），答案写在对应标题下：\n${outlineLines.map((t) => `    · ${t}`).join('\n')}`
       : '',
@@ -197,7 +200,7 @@ export function buildSubmissionPrompt({
  * 构造「单道主观题作答」提示词。
  * @param {{work?:any, question:any, materials?:string, maxChars?:number}} opts
  */
-export function buildShortAnswerPrompt({ work, question, materials = '', maxChars = 20_000 } = {}) {
+export function buildShortAnswerPrompt({ work, question, materials = '', maxChars = 20_000, addComments = null } = {}) {
   if (!question) throw new Error('buildShortAnswerPrompt：缺少 question');
   const q = compactQuestions([question], { stemChars: 2000 })[0];
   const header = [
@@ -211,6 +214,8 @@ export function buildShortAnswerPrompt({ work, question, materials = '', maxChar
     '【要求】',
     '- 用中文作答，分点清晰；按题目要求决定篇幅；不要出现「作为AI」等元话语。',
     '- 若题目要求代码，给出完整可运行代码并简要说明。',
+    addComments === true ? '- 如果答案包含代码，请添加清晰注释。' : '',
+    addComments === false ? '- 如果答案包含代码，不要添加注释。' : '',
     '- 若题目正文本身残缺（如只有「课本习题三」没有题干）且 2–3 次检索仍拿不到：返回 content 为空 + needMaterials 说明缺什么，不要编题。',
     '',
     '【输出 JSON 结构（必须完全一致）】',

@@ -1,27 +1,46 @@
-MIT License
+学习通作业助手 · 学术交流许可协议 v1.0
+Chaoxing Homework Assistant · Academic Use License v1.0
 
-Copyright (c) 2026 七号玩家 (sevenplayer / Lsy)
+Copyright (c) 2026 七号玩家（sevenplayer / Lsy）
+保留所有权利 / All rights reserved.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+本软件源代码公开，仅供个人学习、学术研究、教学交流等非商业目的使用。
+The source code is made available for personal study, academic research and
+teaching exchange only. Commercial use is strictly prohibited.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+一、允许的行为 / Permitted Uses
+1. 个人学习、学术研究、课堂教学与学术交流；
+2. 为上述非商业目的复制、修改源代码；
+3. 在保留本协议、版权声明和作者署名的前提下，向同学、教师或研究人员分发原版或修改版。
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+二、禁止的行为 / Prohibited Uses
+1. 任何商业用途，包括但不限于：出售、出租、付费分发、付费代做、商业培训、
+   商业软件/服务集成、企业内部生产使用、广告或引流变现；
+2. 将本软件或修改版作为收费服务、会员权益或商业产品的一部分；
+3. 移除、隐藏或伪造版权声明、作者署名、许可证文本；
+4. 以本软件为基础制作商业衍生品；
+5. 用本软件从事违反学术诚信、学校规定或法律法规的行为。
 
----
+三、再分发 / Redistribution
+分发原版或修改版时，必须：
+1. 附带本许可证全文；
+2. 保留版权声明和作者署名；
+3. 明确标注修改内容；
+4. 不得授予接收者超出本许可证的权利。
 
-学习通作业助手 (Chaoxing Homework Assistant)
-作者：七号玩家（sevenplayer / Lsy）
-Powered by DeepSeek（AI 辅助开发）
+四、免责声明 / No Warranty
+本软件按“现状”提供，不附带任何明示或暗示的担保。作者不对使用本软件造成的
+成绩、账号、数据、学术诚信或法律后果承担责任。使用前请自行核对答案与作业内容，
+并遵守所在学校的规定。
+
+五、终止 / Termination
+违反本许可证任何条款的，授权立即终止；已分发副本的接收者仍受本许可证约束。
+
+六、适用 / Scope
+本许可证适用于本软件的全部源代码、文档、脚本、界面和随附文件；第三方依赖
+（如 Node.js、DSH、DeepSeek API 等）仍适用其各自许可证。
+
+如需商业授权，必须事先取得作者的书面许可。
+For commercial licensing, prior written permission from the author is required.
+
+SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0

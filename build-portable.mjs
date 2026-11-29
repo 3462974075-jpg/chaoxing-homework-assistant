@@ -11,7 +11,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const OUTPUT_ROOT = process.env.CX_OUTPUT_ROOT
   ? path.resolve(process.env.CX_OUTPUT_ROOT)
   : path.join(HERE, 'output');
-const PRODUCT_VERSION = 'v1.7.2';
+const PRODUCT_VERSION = 'v1.8.0';
 const BUILD_ID = new Date().toISOString().slice(0, 10).replace(/-/g, '');
 const DEST = process.env.CX_BUILD_DEST
   ? path.resolve(process.env.CX_BUILD_DEST)
@@ -90,9 +90,9 @@ const stopMessages = {
   done: '可以关闭本窗口了。',
 };
 fs.writeFileSync(path.join(DEST, 'stop-messages.json'), JSON.stringify(stopMessages, null, 2), 'utf8');
-const stopPs1 = `# Chaoxing Homework Assistant v1.7.2
+const stopPs1 = `# Chaoxing Homework Assistant v1.8.0
 # Copyright (c) 2026 sevenplayer (Lsy). All rights reserved.
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
 # Powered by DeepSeek (AI-assisted development)
 # Stop the portable ChaoxingHomework background server (ASCII only; Chinese text in stop-messages.json)
 $ErrorActionPreference = 'SilentlyContinue'
@@ -149,9 +149,9 @@ Say 'done' 'You can close this window now.'
 fs.writeFileSync(path.join(DEST, 'stop.ps1'), stopPs1, 'utf8');
 fs.writeFileSync(path.join(DEST, '停止服务.cmd'), [
   '@echo off',
-  'rem Chaoxing Homework Assistant v1.7.2',
+  'rem Chaoxing Homework Assistant v1.8.0',
   'rem Copyright (c) 2026 sevenplayer (Lsy). All rights reserved.',
-  'rem SPDX-License-Identifier: MIT',
+  'rem SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0',
   'rem Powered by DeepSeek (AI-assisted development)',
   'chcp 65001 >nul',
   'title ChaoxingHomework - Stop',
@@ -212,7 +212,7 @@ const versions = {
   版本: PRODUCT_VERSION,
   作者: '七号玩家（sevenplayer / Lsy）',
   版权: 'Copyright (c) 2026 七号玩家 (sevenplayer / Lsy)',
-  协议: 'MIT License',
+  协议: '仅供学术交流、禁止商用（详见 LICENSE）',
   PoweredBy: 'DeepSeek（AI 辅助开发）',
   构建时间: new Date().toISOString(),
   构建机器: os.hostname(),

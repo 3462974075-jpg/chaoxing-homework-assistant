@@ -1,7 +1,7 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
 // 端到端冒烟测试（不依赖真实学习通 / 真实 AI）：
@@ -97,6 +97,7 @@ console.log('\n[3] 编排器流程（fake cx/engine）');
   const matDir = path.join(TEST_ROOT, 'data', 'materials', '1002');
   fs.mkdirSync(matDir, { recursive: true });
   fs.writeFileSync(path.join(matDir, '第6次作业模板.docx'), 'template placeholder', 'utf8');
+  fs.writeFileSync(path.join(matDir, '题目说明.txt'), '第6次作业 函数调用：请完成课本习题三第 13、15 题，给出完整 C 代码。', 'utf8');
   const resumed = await orch.resumeWork('1002');
   const j2b = jobs.get('1002');
   ok(resumed.outcome === 'paused' && j2b.paused && j2b.paused.kind === 'review', '补充资料后进入待确认提交', j2b && j2b.status + '/' + (j2b.paused && j2b.paused.kind));
@@ -216,6 +217,7 @@ console.log('\n[4] server.mjs 进程级冒烟');
     const matDir = path.join(SERVER_ROOT, 'data', 'materials', '1002');
     fs.mkdirSync(matDir, { recursive: true });
     fs.writeFileSync(path.join(matDir, '模板.docx'), 'template', 'utf8');
+    fs.writeFileSync(path.join(matDir, '题目说明.txt'), '第6次作业 函数调用：请完成课本习题三第 13、15 题，给出完整 C 代码。', 'utf8');
     const resume = await (await fetch(`${base}/api/jobs/1002/materials`, {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ note: '已补充模板' }),

@@ -1,7 +1,7 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
 // 学习通全自动作业助手 — 本地 HTTP 服务（127.0.0.1）。
@@ -148,6 +148,7 @@ async function buildState() {
     errorRaw: j.errorRaw || '',
     accuracy: j.accuracy || null,
     highAccuracy: j.highAccuracy || null,
+    codeCommentChoice: j.codeCommentChoice === true ? true : (j.codeCommentChoice === false ? false : null),
     formulaWarning: j.formulaWarning || null,
     formulaError: j.formulaError || '',
     skippedQuestions: Array.isArray(j.skippedQuestions) ? j.skippedQuestions : [],
@@ -168,6 +169,15 @@ async function buildState() {
       skippedQuestions: Array.isArray(j.skippedQuestions) ? j.skippedQuestions : [],
       skippableQuestions: (j.paused && j.paused.skippableQuestions) || [],
       highAccuracyTies: (j.paused && j.paused.highAccuracyTies) || [],
+      downloadFailures: Number((j.paused && j.paused.downloadFailures) || 0),
+      downloadExpected: Number((j.paused && j.paused.downloadExpected) || 0),
+      downloadSuccess: Number((j.paused && j.paused.downloadSuccess) || 0),
+      canSkipAttachments: Boolean(j.paused && j.paused.canSkipAttachments),
+      failedAttachments: (j.paused && j.paused.failedAttachments) || [],
+      detectedProgramming: Boolean(j.paused && j.paused.detectedProgramming),
+      codeCommentChoice: (j.paused && j.paused.codeCommentChoice) ?? null,
+      codeCommentConflict: Boolean(j.paused && j.paused.codeCommentConflict),
+      codeCommentMode: (j.paused && j.paused.codeCommentMode) || '',
       createdAt: (j.paused && j.paused.at) || j.updatedAt,
     }));
   const dsh = checkDsh();
@@ -209,6 +219,7 @@ function publicConfig() {
     autoSubmit: config.autoSubmit,
     targetAccuracy: config.targetAccuracy,
     highAccuracy: config.highAccuracy === true,
+    codeCommentMode: ['ask','always','never'].includes(config.codeCommentMode) ? config.codeCommentMode : 'ask',
     reviewBeforeSubmit: config.reviewBeforeSubmit !== false,
     model: config.model,
     engineTimeoutSec: config.engineTimeoutSec,
@@ -479,6 +490,51 @@ async function handleApi(req, res, url) {
     }
   }
 
+  const codeCommentsMatch = p.match(/^\/api\/jobs\/([^/]+)\/code-comments$/);
+  if (method === 'POST' && codeCommentsMatch) {
+    const workId = decodeURIComponent(codeCommentsMatch[1]);
+    const body = await readBody(req).catch(() => ({}));
+    try {
+      await orchestrator.setCodeComments(workId, body.addComments === true ? true : (body.addComments === false ? false : null));
+      const job = jobs.get(workId);
+      orchestrator.resumeWork(workId).catch((e) => {
+        events.error(`「${job.name}」编程题注释选择后继续失败：${e.message}`);
+        events.broadcast('job-done', { workId, name: job.name, error: e.message });
+      });
+      return sendJson(res, 200, { ok: true, started: true });
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: humanizeError(e).message });
+    }
+  }
+
+  const retryDownloadMatch = p.match(/^\/api\/jobs\/([^/]+)\/retry-download$/);
+  if (method === 'POST' && retryDownloadMatch) {
+    const workId = decodeURIComponent(retryDownloadMatch[1]);
+    const job = jobs.get(workId);
+    if (!job) return sendJson(res, 404, { ok: false, error: '没有该作业的记录' });
+    orchestrator.resumeWork(workId).catch((e) => {
+      events.error(`「${job.name}」重试下载失败：${e.message}`);
+      events.broadcast('job-done', { workId, name: job.name, error: e.message });
+    });
+    return sendJson(res, 200, { ok: true, started: true });
+  }
+
+  const skipAttachmentsMatch = p.match(/^\/api\/jobs\/([^/]+)\/skip-attachments$/);
+  if (method === 'POST' && skipAttachmentsMatch) {
+    const workId = decodeURIComponent(skipAttachmentsMatch[1]);
+    try {
+      await orchestrator.allowPartialAttachments(workId);
+      const job = jobs.get(workId);
+      orchestrator.resumeWork(workId).catch((e) => {
+        events.error(`「${job.name}」跳过缺失附件后继续失败：${e.message}`);
+        events.broadcast('job-done', { workId, name: job.name, error: e.message });
+      });
+      return sendJson(res, 200, { ok: true, started: true });
+    } catch (e) {
+      return sendJson(res, 400, { ok: false, error: humanizeError(e).message });
+    }
+  }
+
   const matMatch = p.match(/^\/api\/jobs\/([^/]+)\/materials$/);
   if (method === 'POST' && matMatch) {
     const workId = decodeURIComponent(matMatch[1]);
@@ -505,7 +561,7 @@ async function handleApi(req, res, url) {
 
   if (method === 'POST' && p === '/api/settings') {
     const body = await readBody(req);
-    const allowed = ['autoSubmit', 'engineTimeoutSec', 'loginTimeoutSec', 'model', 'targetAccuracy', 'reviewBeforeSubmit', 'highAccuracy'];
+    const allowed = ['autoSubmit', 'engineTimeoutSec', 'loginTimeoutSec', 'model', 'targetAccuracy', 'reviewBeforeSubmit', 'highAccuracy', 'codeCommentMode'];
     for (const k of allowed) {
       if (body[k] !== undefined) config[k] = body[k];
     }
@@ -514,6 +570,7 @@ async function handleApi(req, res, url) {
     if (config.highAccuracy !== undefined) config.highAccuracy = config.highAccuracy === true;
     // 高正确率只在 99% 档生效；切到其他正确率时自动关闭
     if (Number(config.targetAccuracy) !== 0.99) config.highAccuracy = false;
+    if (config.codeCommentMode !== undefined) config.codeCommentMode = ['ask','always','never'].includes(config.codeCommentMode) ? config.codeCommentMode : 'ask';
     saveConfig(config);
     events.info('设置已保存');
     return sendJson(res, 200, { ok: true, config: publicConfig() });

@@ -1,9 +1,9 @@
 {
   "name": "chaoxing-homework-assistant",
-  "version": "1.7.2",
+  "version": "1.8.0",
   "description": "学习通作业助手：绿色免安装的 Windows 学习通作业辅助工具，支持客观题/主观题/附件题、图片识题与自动提交。",
   "author": "七号玩家 (sevenplayer / Lsy)",
-  "license": "MIT",
+  "license": "SEE LICENSE IN LICENSE",
   "private": true,
   "scripts": {
     "start": "node app/server.mjs",
@@ -18,7 +18,10 @@
     "test:formula": "node tests/formula-rescue.test.mjs",
     "test:skip": "node tests/skip.test.mjs",
     "test:high-accuracy": "node tests/high-accuracy.test.mjs",
-    "test:high-accuracy-integration": "node tests/high-accuracy-integration.test.mjs"
+    "test:high-accuracy-integration": "node tests/high-accuracy-integration.test.mjs",
+    "test:attachment-failure": "node tests/attachment-failure.test.mjs",
+    "test:stop": "node tests/stop.test.mjs",
+    "test:code-comments": "node tests/code-comments.test.mjs"
   },
   "engines": {
     "node": ">=22"

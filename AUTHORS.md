@@ -6,4 +6,4 @@
 
 ---
 
-Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). Licensed under the MIT License.
+Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). Licensed under the Academic Non-Commercial License (see LICENSE).

@@ -1,6 +1,6 @@
-# Chaoxing Homework Assistant v1.7.2
+# Chaoxing Homework Assistant v1.8.0
 # Copyright (c) 2026 sevenplayer (Lsy). All rights reserved.
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
 # Powered by DeepSeek (AI-assisted development)
 
 <#

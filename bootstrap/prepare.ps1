@@ -1,6 +1,6 @@
-# Chaoxing Homework Assistant v1.7.2
+# Chaoxing Homework Assistant v1.8.0
 # Copyright (c) 2026 sevenplayer (Lsy). All rights reserved.
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
 # Powered by DeepSeek (AI-assisted development)
 
 <#
@@ -61,6 +61,8 @@ $script:NodeInfo = $null
 $script:NodeSource = ''
 $script:DshVersion = ''
 $script:MachineMode = $false
+$script:LastElapsedNotice = 0
+$script:SlowWarned = $false
 
 if (-not [Console]::IsOutputRedirected) {
     $script:MachineMode = [bool]$Machine
@@ -659,6 +661,15 @@ function Invoke-NpmInstall {
         $proc = [System.Diagnostics.Process]::Start($psi)
         while (-not $proc.HasExited) {
             Start-Sleep -Milliseconds 900
+            $elapsedSec = [int]((Get-Date) - $script:StartedAt).TotalSeconds
+            if ($elapsedSec -ge ($script:LastElapsedNotice + 30)) {
+                $script:LastElapsedNotice = $elapsedSec
+                Write-Msg 'prepare.dsh.elapsed' @([int]($elapsedSec / 60), ($elapsedSec % 60)) 'DarkGray'
+            }
+            if ($elapsedSec -ge 3600 -and -not $script:SlowWarned) {
+                $script:SlowWarned = $true
+                Write-Msg 'prepare.dsh.slowNetwork' @() 'Yellow'
+            }
             $chunk = Write-NewText -Path $LogPath -Position $position
             $position = [long]$chunk.position
             foreach ($line in ([string]$chunk.text -split "`r?`n")) {

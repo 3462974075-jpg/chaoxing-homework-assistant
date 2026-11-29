@@ -1,7 +1,7 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
 /**
@@ -1012,6 +1012,7 @@ export function createEngine({
       onEvent,
       maxPromptChars = 24_000,
       formatHint = 'Word（.docx）',
+      addComments = null,
       timeoutMs: stepTimeoutMs = timeoutMs,
     } = {}) {
       if (!outDir) throw new Error('makeSubmissionDoc：缺少 outDir');
@@ -1039,6 +1040,7 @@ export function createEngine({
         formatHint,
         templateOutline,
         templateText,
+        addComments,
       });
       log(`[engine:makeSubmissionDoc] 生成提交文档内容（模板：${templatePath || '无'}），提示词 ${prompt.length} 字符，超时 ${stepTimeoutMs}ms`);
       const runResult = await run({ step: 'makeSubmissionDoc', prompt, cwd: outDir, onEvent, timeoutMs: stepTimeoutMs });
@@ -1197,10 +1199,11 @@ export function createEngine({
       cwd,
       onEvent,
       maxPromptChars = 20_000,
+      addComments = null,
       timeoutMs: stepTimeoutMs = Math.min(timeoutMs, 180_000),
     } = {}) {
       if (!question) throw new Error('answerShort：缺少 question');
-      const prompt = prompts.buildShortAnswerPrompt({ work, question, materials, maxChars: maxPromptChars });
+      const prompt = prompts.buildShortAnswerPrompt({ work, question, materials, maxChars: maxPromptChars, addComments });
       const runResult = await run({ step: 'answerShort', prompt, cwd, onEvent, timeoutMs: stepTimeoutMs });
       if (!runResult.ok) return fail('answerShort', runResult);
       try {

@@ -1,9 +1,11 @@
 /**
- * 学习通作业助手 (Chaoxing Homework Assistant) v1.7.2
+ * 学习通作业助手 (Chaoxing Homework Assistant) v1.8.0
  * Copyright (c) 2026 七号玩家 (sevenplayer / Lsy). All rights reserved.
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: LicenseRef-Academic-NonCommercial-1.0
  * Powered by DeepSeek（AI 辅助开发）
  */
+import fs from 'node:fs';
+import path from 'node:path';
 // 测试/演示用的学习通核心假实现：遵循 cx/index.mjs 契约（设计说明 5.1）。
 // 仅用于 tests/smoke.mjs 与 CX_FAKE=1 的本地演示，不访问真实站点。
 export async function createCx({ dataDir, edgeProfileDir, log } = {}) {
@@ -46,7 +48,7 @@ export async function createCx({ dataDir, edgeProfileDir, log } = {}) {
         attachments: [],
       };
     },
-    async downloadAttachments(work, dir) { return []; },
+    async downloadAttachments(work, dir) { fs.mkdirSync(dir, { recursive: true }); if (process.env.CX_FAKE_DOWNLOAD_FAIL === '1') return [{ name: '模板.pdf', path: '', ok: false, error: 'HTTP 404' }]; const file = path.join(dir, 'fake-template.txt'); fs.writeFileSync(file, '', 'utf8'); if (process.env.CX_FAKE_DOWNLOAD_PARTIAL === '1') return [{ name: 'fake-template.txt', path: file, ok: true, size: 0 }, { name: '缺失.pdf', path: '', ok: false, error: 'HTTP 404' }]; return [{ name: 'fake-template.txt', path: file, ok: true, size: 0 }]; },
     async fillAnswers(work, answers) { say('fake fill', work.workId, Object.keys(answers.answers || {}).length); return { ok: true, raw: { status: 1 } }; },
     async save(work, answers) { say('fake save', work.workId, Object.keys(answers.answers || {}).length); return { ok: true, raw: { status: 1, saved: true } }; },
     async saveCurrent(work) { say('fake saveCurrent', work.workId); return { ok: true, raw: { status: 1, saved: true } }; },
